@@ -230,7 +230,7 @@ impl Packetizer {
 
 /// Stream identifiers only need to be hard to confuse, so a seeded scramble
 /// of the clock is plenty.
-fn random_u32() -> u32 {
+pub(crate) fn random_u32() -> u32 {
     static CALLS: AtomicU64 = AtomicU64::new(0);
     let now = UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos() as u64;
     let mut z = now.wrapping_add(CALLS.fetch_add(0x9e37_79b9_7f4a_7c15, Ordering::Relaxed));

@@ -72,6 +72,14 @@ can be changed; press **Stop** first to change anything else. Closing the
 window stops everything and ends the program. There is no command-line mode;
 mdrab is its window.
 
+**Nearby computers** finds the other machine for you: press **Scan** and
+every computer on your network with an mdrab window open answers with its
+name, its address and what it is set to do. Click one to fill in **To** and
+**Port** on this computer. A machine on two networks — Wi-Fi and the cable,
+say — answers once per address, so the list lets you pick the path. The
+search uses UDP port 5005, and firewalls have to let it through; the
+commands are under Receiving computer.
+
 While running, a status area under the buttons reports on sending and on
 receiving. For sending, it counts the packets sent so far and shows how loud
 the audio is. For receiving, it shows the address packets come from, how full
@@ -89,9 +97,10 @@ Latency.
    which the Sound pane of System Settings picks. On Linux, pick the speakers
    or headphones the program plays to. mdrab lists them as inputs as well as
    outputs, because what plays out of a device can be recorded.
-3. Under **To**, enter the receiving computer's address in the first box.
-   The second box is the **Port**; leave it at 5004 unless something else
-   on the receiving computer uses it.
+3. Under **To**, enter the receiving computer's address in the first box —
+   or press **Scan** under Nearby computers and click the receiving one in
+   the list, which fills it in. The second box is the **Port**; leave it at
+   5004 unless something else on the receiving computer uses it.
 4. Press **Start**. macOS asks once for permission to record.
 
 The receiving computer's address is the one it has on your network. On
@@ -122,14 +131,24 @@ resolve `.local` names without any setup. Elsewhere, use the address.
 In Discord, OBS or a game, choose "mdrab" as the microphone. On macOS,
 choose the loopback driver.
 
-A firewall on the receiving computer has to let UDP in on the port. With
-`ufw`, the firewall tool Ubuntu ships, that's `sudo ufw allow 5004/udp`.
-Fedora blocks the port by default:
+Firewalls have to let UDP in on two ports. **5004** is needed on the
+receiving computer, where the audio arrives. **5005** is needed on every
+computer that should appear in a Scan, because an open window answers
+scans whether it is busy or not. Fedora blocks both by default:
 
 ```
 sudo firewall-cmd --add-port=5004/udp --permanent
+sudo firewall-cmd --add-port=5005/udp --permanent
 sudo firewall-cmd --reload
 ```
+
+Ubuntu ships its `ufw` firewall switched off, so out of the box nothing
+there needs changing; if you switched it on, allow the same two ports,
+`sudo ufw allow 5004/udp` and `sudo ufw allow 5005/udp`.
+
+On macOS the firewall is off unless you switched it on (System Settings,
+Network, Firewall). If it is on, allow mdrab when it asks, or add it to
+the firewall's list of allowed programs.
 
 There is no password. Any computer that can reach the port can send audio
 to it, and the status area shows the address the packets came from. A
@@ -235,10 +254,15 @@ until it has been answered, so that first Start ends there. Answer **Allow**,
 then press Start again. If the prompt was dismissed, allow mdrab in the
 Microphone list under Privacy & Security in System Settings.
 
-**Nothing arrives.** Check that **Port** is the same on both computers, that
-the address under **To** on the sending computer is the receiving computer's,
-and that no firewall is in the way. The status area on the receiving computer
-shows the address that packets last came from, or "nothing yet".
+**Nothing arrives.** Press **Scan** on the sending computer. If the
+receiving one appears in the list, the network path works and the settings
+are what's wrong: check that **Port** is the same on both computers and
+that the address under **To** is the receiving computer's. If it doesn't
+appear, the usual suspects are its window not being open, or UDP 5005
+being blocked on the machine that should have been found — the commands
+are under Receiving computer. When audio still doesn't arrive, 5004 is
+the suspect, and the status area on the receiving computer shows the
+address that packets last came from, or "nothing yet".
 
 **The build fails on macOS with `error: unknown architecture`, naming
 `arm64e.x1-macos`.** The Command Line Tools contain an SDK newer than their

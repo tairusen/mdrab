@@ -1,13 +1,17 @@
-//! The window. Plain controls, no tray icon, nothing left running when it
-//! closes.
+//! The window: one centred column in a fixed portrait rectangle. Plain
+//! controls, no tray icon, nothing left running when it closes.
 
 use eframe::egui;
 use std::fmt::Write as _;
+use std::io;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Instant;
 
 use egui::{Color32, ComboBox, DragValue, RichText, Slider, TextEdit, Ui, ViewportBuilder};
 
 use crate::audio::{self, Device};
+use crate::discovery;
 use crate::engine::{self, Engine, ReceiveConfig, SendConfig};
 use crate::settings::Settings;
 
@@ -16,12 +20,15 @@ const BAD: Color32 = Color32::from_rgb(0xd0, 0x40, 0x40);
 const GOOD: Color32 = Color32::from_rgb(0x40, 0xa0, 0x50);
 /// The picker's entry for the microphone mdrab itself provides, on Linux.
 const OWN_MIC: &str = "\"mdrab\" (virtual microphone)";
+/// Width of the one column everything stacks in.
+const COLUMN: f32 = 400.0;
 
 pub fn run(settings: Settings, note: Option<String>) -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_inner_size([480.0, 600.0])
-            .with_min_inner_size([400.0, 380.0]),
+            // A portrait rectangle, and it stays that shape.
+            .with_inner_size([460.0, 740.0])
+            .with_resizable(false),
         centered: true,
         ..Default::default()
     };
@@ -40,6 +47,14 @@ pub fn run(settings: Settings, note: Option<String>) -> eframe::Result<()> {
     )
 }
 
+/// The Nearby computers search and what it has found so far.
+enum Scan {
+    Idle,
+    Running(mpsc::Receiver<io::Result<Vec<discovery::Instance>>>),
+    Found(Vec<discovery::Instance>),
+    Failed(String),
+}
+
 struct App {
     settings: Settings,
     /// What is on disk. Settings are saved whenever they differ from this.
@@ -52,6 +67,9 @@ struct App {
     /// When packets last arrived, for the "receiving" light.
     last_packet: Option<Instant>,
     packets_seen: u64,
+    /// Answers scans while the window is open.
+    responder: discovery::Responder,
+    scan: Scan,
 }
 
 impl App {
@@ -66,6 +84,8 @@ impl App {
             error: None,
             last_packet: None,
             packets_seen: 0,
+            responder: discovery::Responder::start(),
+            scan: Scan::Idle,
         };
         app.refresh_devices();
         app
@@ -138,7 +158,31 @@ impl App {
         self.engine = None;
     }
 
+    fn start_scan(&mut self) {
+        let (sent, received) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = sent.send(discovery::scan());
+        });
+        self.scan = Scan::Running(received);
+    }
+
     fn page(&mut self, ui: &mut Ui) {
+        // One fixed-width column, centred in the window; everything stacks
+        // in it.
+        let window = ui.max_rect();
+        let left = window.left() + ((window.width() - COLUMN) / 2.0).max(0.0);
+        let rect =
+            egui::Rect::from_min_size(egui::pos2(left, window.top() + 10.0), egui::vec2(COLUMN, window.height() - 20.0));
+        let mut column = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::top_down(egui::Align::Center)),
+        );
+        self.body(&mut column);
+        ui.advance_cursor_after_rect(column.min_rect());
+    }
+
+    fn body(&mut self, ui: &mut Ui) {
         let running = self.engine.is_some();
         ui.heading("mdrab");
         ui.label(RichText::new("multi-device remote audio bridge").weak());
@@ -146,10 +190,12 @@ impl App {
             ui.colored_label(WARN, note);
         }
 
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         self.send_section(ui, running);
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         self.receive_section(ui, running);
+        ui.add_space(6.0);
+        self.nearby_section(ui);
 
         ui.add_space(12.0);
         ui.horizontal(|ui| {
@@ -171,12 +217,17 @@ impl App {
             ui.colored_label(BAD, error);
         }
 
+        ui.add_space(4.0);
         self.status(ui);
         self.save();
+        // Keep the handshake answer current: what this window is set to do,
+        // and where it streams.
+        self.responder.set(self.settings.port, self.settings.send, self.settings.receive);
     }
 
     fn send_section(&mut self, ui: &mut Ui, running: bool) {
         ui.group(|ui| {
+            ui.set_width(ui.available_width());
             ui.add_enabled_ui(!running, |ui| {
                 ui.checkbox(&mut self.settings.send, "Send audio from this computer");
             });
@@ -204,6 +255,7 @@ impl App {
 
     fn receive_section(&mut self, ui: &mut Ui, running: bool) {
         ui.group(|ui| {
+            ui.set_width(ui.available_width());
             ui.add_enabled_ui(!running, |ui| {
                 ui.checkbox(&mut self.settings.receive, "Receive audio as a microphone on this computer");
             });
@@ -236,6 +288,68 @@ impl App {
                         .small(),
                 );
             });
+        });
+    }
+
+    fn nearby_section(&mut self, ui: &mut Ui) {
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.heading("Nearby computers");
+            ui.add_space(2.0);
+
+            // A scan running from an earlier frame may have finished.
+            let mut next = None;
+            if let Scan::Running(received) = &mut self.scan {
+                match received.try_recv() {
+                    Ok(Ok(found)) => next = Some(Scan::Found(found)),
+                    Ok(Err(e)) => next = Some(Scan::Failed(e.to_string())),
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        next = Some(Scan::Failed("the scan stopped unexpectedly".into()));
+                    }
+                    Err(mpsc::TryRecvError::Empty) => {}
+                }
+            }
+            if let Some(scan) = next {
+                self.scan = scan;
+            }
+
+            ui.horizontal(|ui| {
+                let scanning = matches!(self.scan, Scan::Running(_));
+                ui.add_enabled_ui(!scanning, |ui| {
+                    if ui.button("Scan").clicked() {
+                        self.start_scan();
+                    }
+                });
+                match &self.scan {
+                    Scan::Idle => ui.label(RichText::new("Find other computers running mdrab.").weak().small()),
+                    Scan::Running(_) => ui.label(RichText::new("scanning…").weak()),
+                    Scan::Found(found) if found.is_empty() => {
+                        ui.label(RichText::new("nothing found").weak())
+                    }
+                    Scan::Found(_) => ui.label(RichText::new("Click one to fill in To and Port.").weak().small()),
+                    Scan::Failed(message) => ui.label(RichText::new(format!("scan failed: {message}")).color(WARN).small()),
+                };
+            });
+            // The list, and what a click on a row fills in.
+            let mut chosen = None;
+            if let Scan::Found(found) = &self.scan {
+                for instance in found {
+                    let label =
+                        format!("{} · {}:{} · {}", instance.name, instance.addr, instance.stream_port, instance.role_text());
+                    if ui.selectable_label(false, &label).clicked() {
+                        chosen = Some(instance.clone());
+                    }
+                }
+            }
+            if let Some(instance) = chosen {
+                self.settings.host = instance.address_text();
+                self.settings.port = instance.stream_port;
+            }
+            ui.label(
+                RichText::new("Both windows have to be open, and firewalls have to allow UDP 5005.")
+                    .weak()
+                    .small(),
+            );
         });
     }
 

@@ -5,6 +5,7 @@
 //! other.
 
 mod audio;
+mod discovery;
 mod engine;
 mod gui;
 mod jitter;
