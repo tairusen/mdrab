@@ -1,0 +1,64 @@
+[package]
+name = "mdrab"
+version = "0.1.0"
+edition = "2024"
+# A dependency of the window library needs 1.96; the code itself needs 1.88.
+rust-version = "1.96"
+description = "multi-device remote audio bridge"
+license = "Apache-2.0"
+readme = "README.md"
+publish = false
+
+[dependencies]
+crossbeam-queue = "0.3"
+libc = "0.2"
+eframe = "0.38"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-audio = "0.3"
+objc2-audio-toolbox = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+block2 = "0.6.2"
+objc2-av-foundation = { version = "0.3.2", features = ["AVCaptureDevice", "AVMediaFormat"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# No default features means none of the version-gated API exists; ask for PipeWire 1.2.
+pipewire = { version = "0.10", features = ["v1_2_0"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+string_slice = "deny"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+cast_precision_loss = "allow"
+cast_lossless = "allow"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"

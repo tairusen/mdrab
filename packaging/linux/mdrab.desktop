@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=mdrab
+Comment=multi-device remote audio bridge
+Exec=mdrab
+Categories=AudioVideo;Audio;
+Terminal=false
