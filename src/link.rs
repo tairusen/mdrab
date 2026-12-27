@@ -11,7 +11,7 @@ use std::io;
 use std::os::fd::{OwnedFd, FromRawFd, AsRawFd};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crossbeam_queue::ArrayQueue;
@@ -162,7 +162,10 @@ fn now_ms() -> u64 {
 /// Where the receiver thread says the stream is coming from.
 #[derive(Default)]
 pub struct ReceiveStats {
-    pub from: AtomicI64,
+    /// The sender's address, packed as IP in the high 32 bits and port in
+    /// the low 16. Unsigned on purpose: the common first octets (172, 192)
+    /// set the sign bit, and a signed read of that fails.
+    pub from: AtomicU64,
     pub errors: AtomicU64,
 }
 
@@ -173,11 +176,11 @@ impl ReceiveStats {
             IpAddr::V6(_) => [0; 4],
         };
         let packed = (u64::from(a) << 56) | (u64::from(b) << 48) | (u64::from(c) << 40) | (u64::from(d) << 32) | u64::from(addr.port());
-        self.from.store(packed as i64, Ordering::Relaxed);
+        self.from.store(packed, Ordering::Relaxed);
     }
 
     pub fn source(&self) -> Option<SocketAddr> {
-        let packed = u64::try_from(self.from.load(Ordering::Relaxed)).ok()?;
+        let packed = self.from.load(Ordering::Relaxed);
         (packed != 0).then(|| SocketAddr::new(IpAddr::V4(Ipv4Addr::new((packed >> 56) as u8, (packed >> 48) as u8, (packed >> 40) as u8, (packed >> 32) as u8)), (packed & 0xffff) as u16))
     }
 }
@@ -253,5 +256,29 @@ pub fn receiver_loop(socket: UdpSocket, mut writer: Writer, stop: Arc<AtomicBool
                 std::thread::sleep(READ_TIMEOUT);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_source_on_a_home_lan_reads_back() {
+        // The first octet 172 sets the packed value's sign bit; the read
+        // used to treat that as a failure and the window said "nothing yet"
+        // for most real addresses.
+        let stats = ReceiveStats::default();
+        let addr: SocketAddr = "172.24.99.103:57578".parse().unwrap();
+        stats.set_from(addr);
+        assert_eq!(stats.source(), Some(addr));
+    }
+
+    #[test]
+    fn no_source_yet_reads_back_as_none() {
+        let stats = ReceiveStats::default();
+        assert_eq!(stats.source(), None);
     }
 }

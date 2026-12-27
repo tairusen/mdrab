@@ -396,7 +396,8 @@ impl App {
                 ));
             });
             let mut text = format!(
-                "Buffer {} ms · drift {} ppm · lost {} · underruns {}",
+                "{} packets · Buffer {} ms · drift {} ppm · lost {} · underruns {}",
+                st.packets_rx,
                 engine::ms_of(st.level),
                 st.rate_error_ppm,
                 st.lost,
