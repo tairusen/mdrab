@@ -36,6 +36,7 @@ use objc2_core_audio_types::{
     kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsPacked, kAudioFormatLinearPCM,
 };
 use objc2_core_foundation::CFString;
+use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 
 use super::{CaptureCallback, Device, PlaybackCallback, Stream};
 
@@ -361,6 +362,36 @@ enum Context {
 struct HalStream {
     unit: AudioUnit,
     _context: Context,
+    /// Keeps macOS from suspending the process while the stream runs.
+    _nap: NapGuard,
+}
+
+/// Tells macOS, for as long as the stream runs, that this process is doing
+/// user-initiated work. Without this, App Nap throttles and suspends the
+/// process when the window is in the background — which stalls the audio
+/// threads and the sender with them, until the next mouse movement makes
+/// the system look again.
+struct NapGuard {
+    activity: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+}
+
+impl NapGuard {
+    fn start() -> Self {
+        let info = NSProcessInfo::processInfo();
+        let activity = info.beginActivityWithOptions_reason(
+            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+            &NSString::from_str("mdrab is streaming audio"),
+        );
+        Self { activity }
+    }
+}
+
+impl Drop for NapGuard {
+    fn drop(&mut self) {
+        // SAFETY: this is the exact token beginActivity returned, and it
+        // hasn't ended yet.
+        unsafe { NSProcessInfo::processInfo().endActivity(&self.activity) };
+    }
 }
 
 // SAFETY: the unit handle is only touched by whichever thread owns the
@@ -425,7 +456,7 @@ pub fn open_capture(device_id: &str, callback: CaptureCallback) -> io::Result<Bo
         // SAFETY: the unit is fully configured and not yet running.
         check(unsafe { AudioUnitInitialize(unit) }, "starting the stream")?;
         check(unsafe { AudioOutputUnitStart(unit) }, "starting the stream")?;
-        Ok(HalStream { unit, _context: Context::Capture(context) })
+        Ok(HalStream { unit, _context: Context::Capture(context), _nap: NapGuard::start() })
     })?;
     Ok(Box::new(stream))
 }
@@ -454,7 +485,7 @@ pub fn open_playback(device_id: &str, callback: PlaybackCallback) -> io::Result<
         // SAFETY: the unit is fully configured and not yet running.
         check(unsafe { AudioUnitInitialize(unit) }, "starting the stream")?;
         check(unsafe { AudioOutputUnitStart(unit) }, "starting the stream")?;
-        Ok(HalStream { unit, _context: Context::Playback(context) })
+        Ok(HalStream { unit, _context: Context::Playback(context), _nap: NapGuard::start() })
     })?;
     Ok(Box::new(stream))
 }

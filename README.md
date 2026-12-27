@@ -75,8 +75,9 @@ mdrab is its window.
 **Nearby computers** finds the other machine for you: press **Scan** and
 every computer on your network with an mdrab window open answers with its
 name, its address and what it is set to do. Click one to fill in **To** and
-**Port** on this computer. A machine on two networks — Wi-Fi and the cable,
-say — answers once per address, so the list lets you pick the path. The
+**Port** on this computer. A machine on two networks — Wi-Fi and an
+Ethernet cable, say — answers once per address, so the list lets you pick
+the path. The
 search uses UDP port 5005, and firewalls have to let it through; the
 commands are under Receiving computer.
 
@@ -94,13 +95,17 @@ Latency.
    driver: set the program's output device to it in the program's own audio
    settings. A digital audio workstation such as FL Studio has such a
    setting; most other programs play to the Mac's output device as a whole,
-   which the Sound pane of System Settings picks. On Linux, pick the speakers
-   or headphones the program plays to. mdrab lists them as inputs as well as
-   outputs, because what plays out of a device can be recorded.
-3. Under **To**, enter the receiving computer's address in the first box —
+   which the Sound pane of System Settings picks. Pointing the Mac's whole
+   output at the loopback driver means the Mac's own speakers stop hearing
+   it; to hear it as well, make a Multi-Output Device in Audio MIDI Setup
+   that contains the driver and your speakers, and set that as the output.
+   On Linux, pick the speakers or headphones the program plays to. mdrab
+   lists them as inputs as well as outputs, because what plays out of a
+   device can be recorded.
+3. Under **To**, enter the receiving computer's address in the address box —
    or press **Scan** under Nearby computers and click the receiving one in
-   the list, which fills it in. The second box is the **Port**; leave it at
-   5004 unless something else on the receiving computer uses it.
+   the list, which fills it in. The number box beside it is the **Port**;
+   leave it at 5004 unless something else on the receiving computer uses it.
 4. Press **Start**. macOS asks once for permission to record.
 
 The receiving computer's address is the one it has on your network. On
@@ -162,8 +167,7 @@ Audio can't be played until a little of it has arrived, and the **Buffer**
 setting, in milliseconds, is how much: the program keeps that much in hand
 before playing. A cable between the computers works with 5–10 ms. Wi-Fi
 needs 20–30 ms because packets arrive unevenly. The slider can be moved
-while running, so start low. A device block sets a floor under it, described
-below.
+while running, so start low. There is a floor under it, described below.
 
 What you hear lags the source by the buffer, plus whatever the program
 recording from the microphone adds on its own.
@@ -187,13 +191,15 @@ Linux, mdrab asks PipeWire for 128 frames, which is 2.7 ms, but PipeWire
 runs every program in step with one block size and won't go below a minimum
 of its own, which is 1024 frames (21 ms) by default. To lower that minimum,
 run `mkdir -p ~/.config/pipewire/pipewire.conf.d`, save this there as
-`20-low-latency.conf`, and restart PipeWire:
+`20-low-latency.conf`:
 
 ```
 context.properties = {
     default.clock.min-quantum = 128
 }
 ```
+
+Then restart PipeWire:
 
 ```
 systemctl --user restart pipewire pipewire-pulse wireplumber
@@ -260,7 +266,9 @@ are what's wrong: check that **Port** is the same on both computers and
 that the address under **To** is the receiving computer's. If it doesn't
 appear, the usual suspects are its window not being open, or UDP 5005
 being blocked on the machine that should have been found — the commands
-are under Receiving computer. When audio still doesn't arrive, 5004 is
+are under Receiving computer. Some Wi-Fi networks keep their devices from
+talking to each other at all (guest and café networks often); on those,
+neither Scan nor audio can work. When audio still doesn't arrive, 5004 is
 the suspect, and the status area on the receiving computer shows the
 address that packets last came from, or "nothing yet".
 

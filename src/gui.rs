@@ -449,6 +449,10 @@ fn device_picker(devices: &[Device], ui: &mut Ui, selected: &mut String, inputs:
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.page(ui);
+        // The counters change when packets flow, not when the mouse moves;
+        // without a repaint request they'd sit frozen between movements,
+        // which looks exactly like the program having stopped.
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
 }
 

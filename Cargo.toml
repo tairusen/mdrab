@@ -20,7 +20,7 @@ objc2-core-audio = "0.3"
 objc2-audio-toolbox = "0.3"
 objc2-core-audio-types = "0.3"
 objc2-core-foundation = "0.3"
-objc2-foundation = "0.3"
+objc2-foundation = { version = "0.3", features = ["NSProcessInfo", "NSString"] }
 block2 = "0.6.2"
 objc2-av-foundation = { version = "0.3.2", features = ["AVCaptureDevice", "AVMediaFormat"] }
 
